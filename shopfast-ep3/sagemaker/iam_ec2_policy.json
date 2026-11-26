@@ -1,0 +1,35 @@
+# Política IAM mínima para el rol de la instancia EC2
+# La instancia EC2 que ejecuta docker compose NO necesita credenciales en .env;
+# boto3 las toma automáticamente del Instance Metadata Service (IMDS).
+#
+# Crear el rol desde la consola AWS IAM:
+#   1. Tipo de entidad de confianza: AWS Service → EC2
+#   2. Adjuntar la política inline de abajo
+#   3. Adjuntar el rol a la instancia EC2 (Acciones → Seguridad → Modificar rol IAM)
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeSageMakerEndpoint",
+      "Effect": "Allow",
+      "Action": [
+        "sagemaker:InvokeEndpoint"
+      ],
+      "Resource": "arn:aws:sagemaker:*:*:endpoint/shopfast-ep3-endpoint"
+    },
+    {
+      "Sid": "CloudWatchMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricData"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "ShopFast/EP3"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# Política IAM mínima para el rol de ejecución de SageMaker (SageMakerExecutionRole)
+# Adjuntar esta política inline al rol antes de ejecutar deploy_sagemaker.sh
+#
+# Crear el rol desde la consola AWS IAM:
+#   1. Tipo de entidad de confianza: AWS Service → SageMaker
+#   2. Adjuntar política administrada: AmazonSageMakerFullAccess (o la inline de abajo)
+#   3. Copiar el ARN y exportarlo como SAGEMAKER_ROLE_ARN
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ECRPull",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetAuthorizationToken"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "S3ModelArtifact",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:HeadObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::shopfast-ep3-models-*",
+        "arn:aws:s3:::shopfast-ep3-models-*/*"
+      ]
+    },
+    {
+      "Sid": "CloudWatchMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricData",
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

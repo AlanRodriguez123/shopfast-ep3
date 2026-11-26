@@ -1,0 +1,48 @@
+# -------------------------------------------------------------------------
+# Dockerfile.sagemaker – Contenedor de inferencia SageMaker (ShopFast EP3)
+# -------------------------------------------------------------------------
+# Sube a Amazon ECR y regístralo como SageMaker Model.
+# El artefacto (shopfast_modelo.joblib + inferencia_shopfast.py) se monta
+# en /opt/ml/model/ mediante S3 (model_data_url) al crear el Endpoint.
+#
+# Construcción local:
+#   docker build -f Dockerfile.sagemaker -t shopfast-ep3-sagemaker .
+#
+# Prueba local:
+#   docker run --rm -p 8080:8080 \
+#     -v $(pwd)/models:/opt/ml/model \
+#     shopfast-ep3-sagemaker
+# -------------------------------------------------------------------------
+
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/opt/program
+
+WORKDIR /opt/program
+
+# Dependencias de inferencia (versiones exactas del paquete entrenado)
+COPY models/requirements_modelo.txt /opt/program/requirements_modelo.txt
+# Flask y Gunicorn para el servidor WSGI que SageMaker requiere
+RUN pip install --upgrade pip \
+    && pip install -r requirements_modelo.txt \
+    && pip install flask==3.1.0 gunicorn==23.0.0 pytest==8.3.4
+
+# Servidor de inferencia y tests
+COPY sagemaker/serve.py /opt/program/serve.py
+COPY sagemaker/test_serve.py /opt/program/test_serve.py
+
+# Usuario sin privilegios (SageMaker ejecuta como root en la imagen, pero
+# se recomienda preparar el contenedor para modo no-root si se usa en VPC)
+RUN useradd -m -u 10001 smuser \
+    && mkdir -p /opt/ml/model \
+    && chown -R smuser:smuser /opt/program /opt/ml
+
+# SageMaker espera el servidor en el puerto 8080
+EXPOSE 8080
+
+# SageMaker llama a este comando al arrancar el contenedor del Endpoint
+# Gunicorn: 1 worker (el modelo se carga una sola vez en el proceso principal)
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--timeout", "60", "serve:app"]
