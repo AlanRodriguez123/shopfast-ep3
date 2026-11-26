@@ -1,0 +1,54 @@
+{
+  "version_modelo": "shopfast-lr-1.0",
+  "algoritmo": "LogisticRegression",
+  "hiperparametro_C": 0.1,
+  "semilla": 42,
+  "python": "3.13.16",
+  "dependencias": [
+    "pandas==2.2.3",
+    "numpy==2.4.6",
+    "scikit-learn==1.6.1",
+    "scipy==1.16.3",
+    "joblib==1.6.0"
+  ],
+  "fecha_generacion_utc": "2026-11-26T04:14:16+00:00",
+  "periodos": {
+    "entrenamiento": "2026-10-01 a 2026-10-19",
+    "validacion": "2026-10-20 a 2026-10-23",
+    "evaluacion_final": "2026-10-24 a 2026-10-30"
+  },
+  "datos_originales_sha256": {
+    "ShopFast_datos.zip": "7946e302478210b546b5d381e95dbfc5b4571c482b4b4504e562d4b565984eb2",
+    "piloto.csv": "a24d11fc8930d3ec7617c207f501a26d1f2fc6d57a1584f232b4fa7e7264c787",
+    "impresiones.csv": "24bb242a4ced585bb46cfe7b6e8af46e54cb9c0da6ed6981d8e04b122f9f332a",
+    "catalogo.csv": "f195a211722579afc23fdcf2ca0738dd5fcb90f8e79690f1b2072af7e003ff08"
+  },
+  "metricas_evaluacion_final": {
+    "Baseline": {
+      "Accuracy": 0.22053571428571428,
+      "Precision": 0.07821428571428571,
+      "Recall": 0.8521400778210116,
+      "F1": 0.14327772325809618,
+      "NDCG@10": 0.40845392671848985
+    },
+    "Modelo candidato": {
+      "Accuracy": 0.23125,
+      "Precision": 0.08464285714285714,
+      "Recall": 0.9221789883268483,
+      "F1": 0.155053974484789,
+      "NDCG@10": 0.6468029364658594
+    }
+  },
+  "artefactos_sha256": {
+    "shopfast_modelo.joblib": "98423e5f98e62a9b7ce06138917b27be3688e0e4634a1bf903c1b763ec5c52f8",
+    "catalogo_shopfast.csv": "f195a211722579afc23fdcf2ca0738dd5fcb90f8e79690f1b2072af7e003ff08",
+    "requirements_modelo.txt": "d578daefbd98f788f82b55e42d99f5e690fa597e57bfb47498998fdc4f1bd8c7",
+    "inferencia_shopfast.py": "db1e69bc7dd25e156abffc55d58bac1c4456d3c8c03d33b222e22fb471ba13d0",
+    "README_modelo.txt": "a39863882f47fc22087da97a546ac853019690df084e8b54931039688e8ced9a",
+    "ejemplo_inferencia.csv": "bec8bef5ee8fe9dfdcdb439f45824653e58732d2cbfc35c7153d0d249e505710",
+    "resultado_inferencia.csv": "08fa9a5cbe4506869dab031ed5fcea1cf4c9088b5420be8bfa49fbc6b5747e17",
+    "metricas_modelo.csv": "92f531bc211b509921051572a12f2b230666e96e323cc64c5f911d61b88c0cbf",
+    "metricas_segmentos.csv": "9e179dc7162bbca138cf390dcadff5f7ab9b30a5ce495d4a29943ae5ec144429",
+    "metricas_productos.csv": "118e6ce7cff243bbaef7940d5100f69d6d337746e43f6f9c705ec5d6618d739d"
+  }
+}

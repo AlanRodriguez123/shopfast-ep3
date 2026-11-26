@@ -1,0 +1,5 @@
+Modelo,Segmento,Productos distintos,Impresiones,Positivos,Aciertos Top 10,Recall
+Baseline,Conocido,72,3025,222,184,0.8288288288288288
+Baseline,Nuevo,8,335,35,35,1.0
+Modelo candidato,Conocido,72,3025,222,205,0.9234234234234234
+Modelo candidato,Nuevo,8,335,35,32,0.9142857142857143
