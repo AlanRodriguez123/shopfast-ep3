@@ -16,7 +16,7 @@ from app.inventory import SimulatedCommercialInventoryAdapter
 from app.main import app
 
 
-AUTH_HEADERS = {"Authorization": f"Bearer {os.environ['API_AUTH_TOKEN']}"}
+import secrets
 
 
 @pytest.fixture()
@@ -115,8 +115,13 @@ def test_deduplication_and_missing_category(isolated_db):
     assert total_deliveries == 3
 
 
-def test_api_security_cold_start_fallback_and_timeout(isolated_db):
+def test_api_security_cold_start_fallback_and_timeout(isolated_db, monkeypatch):
     """T01/T07/T08/T09/T12: auth, anti-PII, cold-start, rollback, fallback y timeout de inventario."""
+    for key in ("API_AUTH_TOKEN", "DASHBOARD_READ_TOKEN", "ADMIN_AUTH_TOKEN"):
+        monkeypatch_token = secrets.token_hex(32)
+        # Set by fixture monkeypatch for isolation.
+        monkeypatch.setenv(key, monkeypatch_token)
+    AUTH_HEADERS = {"Authorization": f"Bearer {os.environ['ADMIN_AUTH_TOKEN']}"}
     with TestClient(app) as client:
         seed_demo_inventory([f"P{i}" for i in range(1, 81)], force=True, sqlite_path=isolated_db)
         set_logical_clock(False, 0.0, sqlite_path=isolated_db)
@@ -148,3 +153,39 @@ def test_api_security_cold_start_fallback_and_timeout(isolated_db):
         assert r_timeout.status_code == 200
         assert r_timeout.json()["modo"] == "vacio"
         assert r_timeout.json()["productos"] == []
+
+
+def test_role_permissions(isolated_db, monkeypatch):
+    """Separate read, operation and administrative privileges; never use production secrets."""
+    roles = {role: secrets.token_hex(32) for role in ('admin', 'operator', 'observer')}
+    for role, name in [('admin','ADMIN_AUTH_TOKEN'), ('operator','API_AUTH_TOKEN'), ('observer','DASHBOARD_READ_TOKEN')]:
+        monkeypatch.setenv(name, roles[role])
+    headers = {role: {'Authorization': 'Bearer ' + token} for role, token in roles.items()}
+    published = []
+    monkeypatch.setattr('app.main.publish_event', lambda raw: published.append(raw))
+    monkeypatch.setattr('app.main.check_broker_health', lambda: {'status': 'up'})
+    monkeypatch.setattr('app.main.get_management_queue_details', lambda: {})
+    with TestClient(app) as client:
+        assert client.get('/v1/auth/me').status_code == 401
+        assert client.get('/v1/auth/me', headers={'Authorization':'Bearer invalid'}).status_code == 403
+        for role, header in headers.items():
+            assert client.get('/v1/auth/me', headers=header).json() == {'role': role}
+            assert client.get('/v1/state', headers=header).status_code == 200
+        assert client.get('/v1/auth/me', headers={'X-API-Key': roles['observer']}).json() == {'role':'observer'}
+        rec = {'usuario':'U166', 'contexto':'movil'}
+        event = {'fuente':'web','id':'rbac-test','tipo':'clic','producto':'P1','usuario':'U166'}
+        assert client.post('/v1/recommendations', headers=headers['observer'], json=rec).status_code == 403
+        assert client.post('/v1/events', headers=headers['observer'], json=event).status_code == 403
+        assert client.post('/v1/simulation/seed', headers=headers['admin']).status_code == 200
+        assert client.post('/v1/recommendations', headers=headers['operator'], json=rec).status_code == 200
+        assert client.post('/v1/events', headers=headers['operator'], json=event).status_code == 202
+        for role in ('operator','observer'):
+            for path, payload in [('/v1/simulation/seed', {}),('/v1/simulation/reset', {}),('/v1/simulation/clock', {'enabled':True}),('/v1/model/version', {'version':'shopfast-baseline-0.9'})]:
+                assert client.post(path, headers=headers[role], json=payload).status_code == 403
+        for extra in ({'simular_fallo_inferencia':True}, {'simular_timeout_inventario':True}, {'omitir_productos_inventario':['P1']}, {'modelo_version':'shopfast-baseline-0.9'}):
+            assert client.post('/v1/recommendations', headers=headers['operator'], json={**rec,**extra}).status_code == 403
+        for extra in ({'simular_caida_antes_ack':True}, {'fuente':'stock','tipo':'stock','revision':2,'unidades':0}, {'hecho_s':1}):
+            assert client.post('/v1/events', headers=headers['operator'], json={**event,**extra}).status_code == 403
+        assert len(published) == 1
+        assert client.post('/v1/model/version', headers=headers['admin'], json={'version':'shopfast-baseline-0.9'}).status_code == 200
+        assert client.post('/v1/model/version', headers=headers['admin'], json={'version':'shopfast-lr-1.0'}).status_code == 200
