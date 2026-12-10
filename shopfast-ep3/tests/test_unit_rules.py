@@ -16,7 +16,7 @@ from app.inventory import SimulatedCommercialInventoryAdapter
 from app.main import app
 
 
-AUTH_HEADERS = {"Authorization": f"Bearer {os.getenv('API_AUTH_TOKEN', 'shopfast-ep3-local-dev-token')}"}
+AUTH_HEADERS = {"Authorization": f"Bearer {os.environ['API_AUTH_TOKEN']}"}
 
 
 @pytest.fixture()

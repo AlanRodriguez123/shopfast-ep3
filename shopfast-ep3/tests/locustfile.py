@@ -1,21 +1,21 @@
 """Script Locust para pruebas de carga del Integrante 03."""
-
+ 
 import os
 import random
 import uuid
-
+ 
 from locust import HttpUser, between, task
-
-
-TOKEN = os.getenv("API_AUTH_TOKEN", "shopfast-ep3-local-dev-token")
-
-
+ 
+ 
+TOKEN = os.environ["API_AUTH_TOKEN"]
+ 
+ 
 class ShopFastUser(HttpUser):
     wait_time = between(0.05, 0.2)
-
+ 
     def on_start(self):
         self.headers = {"Authorization": f"Bearer {TOKEN}"}
-
+ 
     @task(4)
     def get_recommendations(self):
         user = random.choice(["U166", "U7", "U8", None])
@@ -26,7 +26,7 @@ class ShopFastUser(HttpUser):
             json={"usuario": user, "contexto": ctx, "superficie": "inicio", "limite": 10},
             name="/v1/recommendations",
         )
-
+ 
     @task(2)
     def post_event(self):
         self.client.post(
@@ -41,3 +41,4 @@ class ShopFastUser(HttpUser):
             },
             name="/v1/events",
         )
+ 
