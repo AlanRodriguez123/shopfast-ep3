@@ -12,7 +12,7 @@ import httpx
 
 
 BASE_URL = os.getenv("SHOPFAST_API_URL", "http://127.0.0.1:8000")
-TOKEN = os.getenv("API_AUTH_TOKEN", "shopfast-ep3-local-dev-token")
+TOKEN = os.environ["ADMIN_AUTH_TOKEN"]
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
 

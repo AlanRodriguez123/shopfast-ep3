@@ -78,8 +78,9 @@
       </div>
     </div>
     <div class="token-bar">
-      <input id="apiToken" type="password" placeholder="API Bearer Token (.env)" />
+      <input id="apiToken" type="password" placeholder="Token admin / operador / observador" autocomplete="off" />
       <button onclick="saveTokenAndRefresh()">Conectar</button>
+      <span id="authRole" aria-live="polite">Sin autenticar</span>
       <button class="secondary" onclick="window.open('/docs', '_blank')">Swagger /docs</button>
     </div>
   </header>
@@ -233,7 +234,10 @@
 
   <script>
     const tokenInput = document.getElementById('apiToken');
-    tokenInput.value = sessionStorage.getItem('shopfast_token') || '';
+    sessionStorage.removeItem('shopfast_token');
+    function esc(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+    }
 
     function headers() {
       const t = tokenInput.value.trim();
@@ -242,8 +246,10 @@
       return h;
     }
 
-    function saveTokenAndRefresh() {
-      sessionStorage.setItem('shopfast_token', tokenInput.value.trim());
+    async function saveTokenAndRefresh() {
+      const res = await fetch('/v1/auth/me', {headers: headers()});
+      const data = await res.json();
+      document.getElementById('authRole').textContent = res.ok ? 'Rol: ' + data.role : 'Acceso denegado';
       refreshAll();
     }
 
@@ -252,17 +258,21 @@
       const data = await res.json();
       const badges = document.getElementById('healthBadges');
       badges.innerHTML = `
-        <span class="badge ${data.modelo.cargado ? 'ok' : 'warn'}">Modelo: ${data.modelo.version_activa || 'N/A'}</span>
-        <span class="badge ${data.almacenamiento.status === 'up' ? 'ok' : 'warn'}">SQLite WAL: ${data.almacenamiento.status}</span>
-        <span class="badge ${data.broker.status === 'up' ? 'ok' : 'warn'}">RabbitMQ: ${data.broker.status}</span>
-        <span class="badge warn">Inventario: ${data.adaptador_inventario}</span>
-        <span class="badge">${data.aws_nota}</span>
+        <span class="badge ${data.modelo.cargado ? 'ok' : 'warn'}">Modelo: ${esc(data.modelo.version_activa || 'N/A')}</span>
+        <span class="badge ${data.almacenamiento.status === 'up' ? 'ok' : 'warn'}">SQLite WAL: ${esc(data.almacenamiento.status)}</span>
+        <span class="badge ${data.broker.status === 'up' ? 'ok' : 'warn'}">RabbitMQ: ${esc(data.broker.status)}</span>
+        <span class="badge warn">Inventario: ${esc(data.adaptador_inventario)}</span>
+        <span class="badge">${esc(data.aws_nota)}</span>
       `;
     }
 
     async function refreshState() {
       const res = await fetch('/v1/state?limit=15', { headers: headers() });
-      if (!res.ok) return;
+      if (!res.ok) {
+        ['tracesBody','eventsBody','invBody','recOut','evOut'].forEach(id => document.getElementById(id).textContent = '');
+        ['kpiRecs','kpiP95','kpiEvents','kpiDeliveries','kpiQueue','kpiClock'].forEach(id => document.getElementById(id).textContent = '-');
+        return;
+      }
       const data = await res.json();
       document.getElementById('kpiRecs').textContent = data.metricas.total_recomendaciones;
       document.getElementById('kpiP95').textContent = data.metricas.p95_ms;
@@ -274,29 +284,29 @@
 
       document.getElementById('tracesBody').innerHTML = (data.trazas || []).map(t => `
         <tr>
-          <td><code>${t.request_id}</code></td>
-          <td>${t.version_modelo}</td>
-          <td>${t.modo}</td>
-          <td>${(t.productos || []).slice(0, 5).join(', ')}</td>
-          <td>${t.latencia_ms}</td>
+          <td><code>${esc(t.request_id)}</code></td>
+          <td>${esc(t.version_modelo)}</td>
+          <td>${esc(t.modo)}</td>
+          <td>${esc((t.productos || []).slice(0, 5).join(', '))}</td>
+          <td>${esc(t.latencia_ms)}</td>
         </tr>
       `).join('');
 
       document.getElementById('eventsBody').innerHTML = (data.eventos || []).map(e => `
         <tr>
-          <td><code>${e.fuente}:${e.event_id}</code></td>
-          <td>${e.producto || '-'}</td>
-          <td>${e.categoria} (${e.categoria_origen})</td>
-          <td>${e.entregas_totales}</td>
+          <td><code>${esc(e.fuente)}:${esc(e.event_id)}</code></td>
+          <td>${esc(e.producto || '-')}</td>
+          <td>${esc(e.categoria)} (${esc(e.categoria_origen)})</td>
+          <td>${esc(e.entregas_totales)}</td>
         </tr>
       `).join('');
 
       document.getElementById('invBody').innerHTML = (data.inventario || []).slice(0, 10).map(i => `
         <tr>
-          <td>${i.producto}</td>
-          <td>${i.revision}</td>
-          <td>${i.unidades}</td>
-          <td>${i.edad_s}</td>
+          <td>${esc(i.producto)}</td>
+          <td>${esc(i.revision)}</td>
+          <td>${esc(i.unidades)}</td>
+          <td>${esc(i.edad_s)}</td>
           <td>${i.vigente ? 'Sí' : 'No'}</td>
         </tr>
       `).join('');

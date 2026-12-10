@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-shopfast}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-shopfast_rabbit_local}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Configure RABBITMQ_PASS in .env}
     ports:
       - "127.0.0.1:15672:15672"
       # AMQP 5672 permanece en la red interna de Compose; descomentar solo si se ejecutan pruebas locales fuera de Docker en 127.0.0.1
@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -56,7 +56,7 @@ services:
     command: ["python", "-m", "app.worker"]
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672

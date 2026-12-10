@@ -14,8 +14,9 @@ class Settings:
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
 
     # Seguridad
-    api_auth_token: str = field(default_factory=lambda: os.getenv("API_AUTH_TOKEN", "shopfast-ep3-local-dev-token"))
-    dashboard_read_token: str = field(default_factory=lambda: os.getenv("DASHBOARD_READ_TOKEN", "shopfast-ep3-local-dev-token"))
+    api_auth_token: str = field(default_factory=lambda: os.getenv("API_AUTH_TOKEN", ""))
+    dashboard_read_token: str = field(default_factory=lambda: os.getenv("DASHBOARD_READ_TOKEN", ""))
+    admin_auth_token: str = field(default_factory=lambda: os.getenv("ADMIN_AUTH_TOKEN", ""))
     rate_limit_per_min: int = field(default_factory=lambda: int(os.getenv("RATE_LIMIT_PER_MIN", "600")))
     tls_enabled: bool = field(default_factory=lambda: os.getenv("TLS_ENABLED", "true").lower() == "true")
 
@@ -27,7 +28,7 @@ class Settings:
     rabbitmq_host: str = field(default_factory=lambda: os.getenv("RABBITMQ_HOST", "rabbitmq"))
     rabbitmq_port: int = field(default_factory=lambda: int(os.getenv("RABBITMQ_PORT", "5672")))
     rabbitmq_user: str = field(default_factory=lambda: os.getenv("RABBITMQ_USER", "shopfast"))
-    rabbitmq_pass: str = field(default_factory=lambda: os.getenv("RABBITMQ_PASS", "shopfast_rabbit_local"))
+    rabbitmq_pass: str = field(default_factory=lambda: os.getenv("RABBITMQ_PASS", ""))
     rabbitmq_vhost: str = field(default_factory=lambda: os.getenv("RABBITMQ_VHOST", "/"))
     rabbitmq_queue: str = field(default_factory=lambda: os.getenv("RABBITMQ_QUEUE", "shopfast.events"))
     rabbitmq_dlq: str = field(default_factory=lambda: os.getenv("RABBITMQ_DLQ", "shopfast.events.dlq"))

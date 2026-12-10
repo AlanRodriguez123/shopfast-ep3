@@ -7,7 +7,7 @@ import uuid
 from locust import HttpUser, between, task
 
 
-TOKEN = os.getenv("API_AUTH_TOKEN", "shopfast-ep3-local-dev-token")
+TOKEN = os.environ["API_AUTH_TOKEN"]
 
 
 class ShopFastUser(HttpUser):

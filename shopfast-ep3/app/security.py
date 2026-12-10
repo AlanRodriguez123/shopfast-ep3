@@ -51,13 +51,29 @@ def get_rate_limiter() -> SlidingWindowRateLimiter:
     return _rate_limiter
 
 
+def configured_roles() -> dict[str, str]:
+    settings = get_settings()
+    roles = {
+        "admin": settings.admin_auth_token,
+        "operator": settings.api_auth_token,
+        "observer": settings.dashboard_read_token,
+    }
+    if any(len(value) < 32 for value in roles.values()) or len(set(roles.values())) != 3:
+        raise RuntimeError("Configure tres tokens distintos de al menos 32 caracteres.")
+    return roles
+
+
+def require_role(role: str, *allowed: str) -> None:
+    if role not in allowed:
+        raise HTTPException(status_code=403, detail="Permisos insuficientes para esta operación.")
+
+
 def verify_api_auth(
     request: Request,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None),
 ) -> str:
     """Valida token Bearer o X-API-Key con comparación en tiempo constante."""
-    settings = get_settings()
     token = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
@@ -70,15 +86,14 @@ def verify_api_auth(
             detail="Credenciales requeridas (Authorization: Bearer o X-API-Key).",
         )
 
-    if not hmac.compare_digest(token, settings.api_auth_token):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Token no autorizado.",
-        )
+    role = next((role for role, secret in configured_roles().items()
+                 if hmac.compare_digest(token.encode("utf-8"), secret.encode("utf-8"))), None)
+    if role is None:
+        raise HTTPException(status_code=403, detail="Token no autorizado.")
 
     client_ip = request.client.host if request.client else "unknown"
-    get_rate_limiter().check(f"{client_ip}:{token[:6]}")
-    return "authorized_client"
+    get_rate_limiter().check(f"{client_ip}:{role}")
+    return role
 
 
 def assert_no_pii(data: Dict[str, Any]) -> None:
