@@ -100,20 +100,32 @@ fi
 # ---------------------------------------------------------------------------
 # 3. Construir imagen Docker y hacer push a ECR
 # ---------------------------------------------------------------------------
-echo "[3] Construyendo imagen Docker de inferencia SageMaker..."
-docker build \
+echo "[3] Autenticando Docker con ECR..."
+aws ecr get-login-password --region "$AWS_REGION" |
+    docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+echo "[3] Construyendo imagen compatible con SageMaker..."
+docker buildx build \
+    --platform linux/amd64 \
+    --provenance=false \
+    --sbom=false \
     -f sagemaker/Dockerfile.sagemaker \
-    -t "shopfast-ep3-sagemaker:${IMAGE_TAG}" \
+    --output "type=image,name=$FULL_IMAGE,push=true,oci-mediatypes=false" \
     .
 
-echo "[3] Autenticando Docker con ECR..."
-aws ecr get-login-password --region "$AWS_REGION" \
-  | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+MEDIA_TYPE=$(aws ecr batch-get-image \
+    --repository-name "$ECR_REPO_NAME" \
+    --image-ids imageTag="$IMAGE_TAG" \
+    --region "$AWS_REGION" \
+    --query 'images[0].imageManifestMediaType' \
+    --output text)
 
-echo "[3] Taggeando y subiendo imagen a ECR..."
-docker tag "shopfast-ep3-sagemaker:${IMAGE_TAG}" "$FULL_IMAGE"
-docker push "$FULL_IMAGE"
-echo "    Push completado: $FULL_IMAGE"
+echo "Formato publicado: $MEDIA_TYPE"
+
+if [[ "$MEDIA_TYPE" != "application/vnd.docker.distribution.manifest.v2+json" ]]; then
+    echo "ERROR: Formato incompatible con SageMaker."
+    exit 1
+fi
 
 if [[ "$ONLY_PUSH" == "true" ]]; then
   echo "[INFO] ONLY_PUSH=true → deteniendo antes de crear el endpoint."

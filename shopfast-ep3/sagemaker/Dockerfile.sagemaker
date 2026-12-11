@@ -45,4 +45,4 @@ EXPOSE 8080
 
 # SageMaker llama a este comando al arrancar el contenedor del Endpoint
 # Gunicorn: 1 worker (el modelo se carga una sola vez en el proceso principal)
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--timeout", "60", "serve:app"]
+ENTRYPOINT ["sh", "-c", "exec gunicorn --bind 0.0.0.0:8080 --workers 1 --timeout 60 serve:app", "shopfast"]
