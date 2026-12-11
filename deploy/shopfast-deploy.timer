@@ -1,0 +1,11 @@
+[Unit]
+Description=Check ShopFast deployments every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=shopfast-deploy.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,50 @@
+name: CI/CD ShopFast
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopfast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: shopfast-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        working-directory: shopfast-ep3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create test environment
+        run: |
+          cat > .env <<'EOF'
+          API_AUTH_TOKEN=ci-test-api-token-0123456789abcdef01234567
+          DASHBOARD_READ_TOKEN=ci-test-dashboard-token-0123456789abcdef
+          ADMIN_AUTH_TOKEN=ci-test-admin-token-0123456789abcdef012345
+          INFERENCE_BACKEND=local
+          CLOUDWATCH_ENABLED=false
+          RABBITMQ_USER=shopfast
+          RABBITMQ_PASS=ci-test-rabbitmq-password
+          GRAFANA_USER=shopfast
+          GRAFANA_PASSWORD=ci-test-grafana-password
+          EOF
+
+      - name: Build and start services
+        run: docker compose up --build --detach --wait
+
+      - name: Run unit and integration tests
+        run: docker compose exec --no-TTY api pytest -q tests/test_unit_rules.py tests/test_integration.py
+
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes --remove-orphans

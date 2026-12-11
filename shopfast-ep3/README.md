@@ -27,6 +27,7 @@ shopfast-ep3/
 │   └── locustfile.py          # Pruebas de carga para Integrante 03
 ├── Dockerfile             # Python 3.13-slim + dependencias exactas de requirements_modelo.txt
 ├── compose.yaml           # Servicios locales: rabbitmq, api y worker (puertos en 127.0.0.1)
+├── monitoring/            # Prometheus y dashboard provisionado de Grafana
 ├── requirements.txt
 └── .env.example           # Plantilla de configuración (el .env real queda excluido de Git)
 ```
@@ -35,11 +36,11 @@ shopfast-ep3/
 
 ## 2. Arranque reproducible con Docker Compose
 
-1. Crear `.env` a partir de la plantilla (obligatorio). Generar tres tokens distintos de al menos 32 caracteres y una contraseña aleatoria de RabbitMQ antes de arrancar. No versionar `.env`:
+1. Crear `.env` a partir de la plantilla (obligatorio). Reemplazar los valores de ejemplo por secretos propios; generar tres tokens distintos de al menos 32 caracteres y no versionar `.env`:
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Levantar los tres servicios locales:
+2. Levantar los servicios:
    ```powershell
    docker compose up --build -d
    docker compose ps
@@ -49,6 +50,9 @@ shopfast-ep3/
    - **Dashboard**: http://localhost:8000 (y TLS local en https://localhost:8443 con certificado de desarrollo autofirmado)
    - **Swagger / OpenAPI**: http://localhost:8000/docs
    - **Panel RabbitMQ**: http://localhost:15672 (credenciales definidas en `.env` / `RABBITMQ_USER` y `RABBITMQ_PASS`)
+   - **Grafana**: http://localhost:3000 (usuario `GRAFANA_USER`; dashboard `ShopFast - Operacion` provisionado automáticamente)
+   - **Prometheus**: http://localhost:9090
+   - **Métricas FastAPI**: http://localhost:8000/metrics
 4. Para detener sin perder persistencia SQLite ni RabbitMQ:
    ```powershell
    docker compose down
@@ -56,16 +60,31 @@ shopfast-ep3/
 
 ---
 
-## 3. Estado de AWS / SageMaker y limitaciones declaradas
+## 3. CI/CD y despliegue EC2
 
-- **Estado actual**: Despliegue en **contingencia local Docker** por ausencia de credenciales/cuenta AWS autorizada en este entorno.
+GitHub Actions construye el stack Docker y ejecuta pruebas unitarias
+y de integracion en un entorno aislado.
+
+El mecanismo de despliegue previsto es pull-based: EC2 consulta GitHub
+y comprueba que el commit exacto de main tenga un workflow exitoso
+antes de actualizar la aplicacion.
+
+No requiere claves SSH ni credenciales AWS almacenadas en GitHub.
+El archivo .env de produccion y los volumenes persistentes se conservan.
+
+Prometheus y Grafana permanecen restringidos a localhost.
+El endpoint /metrics no debe exponerse publicamente mediante Nginx.
+
+## 4. Estado de AWS / SageMaker y limitaciones declaradas
+
+- **Estado actual**: Despliegue operativo en AWS EC2 con HTTPS, RBAC y Amazon SageMaker como backend de inferencia. La contingencia local permanece disponible.
 - **Adaptador preparado**: `app/inference.py` incluye soporte configurable mediante `INFERENCE_BACKEND=sagemaker`, `SAGEMAKER_ENDPOINT_NAME`, `AWS_REGION` y emisión opcional de métricas a CloudWatch (`CLOUDWATCH_ENABLED=true`).
 - **Transparencia**: Mientras no exista cuenta/rol IAM autorizado, `GET /health` informa explícitamente `"Contingencia local activa (sin cuenta/permisos AWS SageMaker configurados)"` y no se reporta ni simula infraestructura cloud inexistente.
 - **Adaptador de inventario**: Claramente identificado como `simulated_readonly` (`adaptador_inventario: "simulado_solo_lectura"`), respetando lotes de hasta `500` productos, cuota configurable (`25` req/s por defecto), comparación de revisión por producto y vigencia máxima de `300 s` desde la observación original.
 
 ---
 
-## 4. Pruebas y reproducción del incidente
+## 5. Pruebas y reproducción del incidente
 
 ### Pruebas unitarias (dentro del contenedor `api`)
 ```powershell
@@ -95,7 +114,7 @@ locust -f tests/locustfile.py --host http://127.0.0.1:8000
 
 ---
 
-## 5. Resumen de contratos API
+## 6. Resumen de contratos API
 
 - `GET /health` y `GET /ready`: estado de API, modelo (`shopfast-lr-1.0` / rollback `shopfast-baseline-0.9`), SQLite WAL y RabbitMQ.
 - `POST /v1/recommendations`: requiere `Authorization: Bearer <API_AUTH_TOKEN>`. Recibe `usuario` (seudonimizado o `null`), `contexto`, `superficie`, `limite` (1–10). Devuelve `request_id`, `version_modelo`, `modo` (`personalizado` | `alternativo` | `vacio`), `productos` (IDs string ordenados por score desc / producto asc) y conteo/detalle de `exclusiones`.

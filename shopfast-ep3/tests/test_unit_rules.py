@@ -154,6 +154,9 @@ def test_api_security_cold_start_fallback_and_timeout(isolated_db, monkeypatch):
         assert r_timeout.json()["modo"] == "vacio"
         assert r_timeout.json()["productos"] == []
 
+        metrics = client.get("/metrics")
+        assert metrics.status_code == 200
+        assert "http_requests_total" in metrics.text
 
 def test_role_permissions(isolated_db, monkeypatch):
     """Separate read, operation and administrative privileges; never use production secrets."""

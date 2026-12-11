@@ -1,0 +1,16 @@
+[Unit]
+Description=ShopFast Continuous Deployment
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+Environment=HOME=/home/ubuntu
+WorkingDirectory=/home/ubuntu/shopfast-ep3
+ExecStart=/usr/local/sbin/shopfast-deploy.sh
+TimeoutStartSec=30min
+StandardOutput=journal
+StandardError=journal

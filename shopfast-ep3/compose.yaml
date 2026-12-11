@@ -1,7 +1,7 @@
 services:
   rabbitmq:
+    hostname: shopfast-rabbitmq
     image: rabbitmq:3.13-management-alpine
-    container_name: shopfast-rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-shopfast}
@@ -23,7 +23,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: shopfast-api
     restart: unless-stopped
     env_file:
       - path: .env
@@ -31,6 +30,8 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-shopfast}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?Defina RABBITMQ_PASS en el archivo .env}
       SQLITE_PATH: /app/data_runtime/shopfast.db
     ports:
       - "127.0.0.1:8000:8000"
@@ -47,11 +48,39 @@ services:
       retries: 10
       start_period: 15s
 
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      api:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-shopfast}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Defina GRAFANA_PASSWORD en el archivo .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_started
+
   worker:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: shopfast-worker
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
     env_file:
@@ -60,6 +89,8 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-shopfast}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?Defina RABBITMQ_PASS en el archivo .env}
       SQLITE_PATH: /app/data_runtime/shopfast.db
     volumes:
       - sqlite_data:/app/data_runtime
@@ -72,3 +103,5 @@ services:
 volumes:
   rabbitmq_data:
   sqlite_data:
+  prometheus_data:
+  grafana_data:

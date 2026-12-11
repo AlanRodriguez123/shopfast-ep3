@@ -15,6 +15,7 @@ import uuid
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.broker import check_broker_health, get_management_queue_details, publish_event
 from app.config import BASE_DIR, get_settings
@@ -78,6 +79,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
 # ---------------------------------------------------------------------------
 # Modelos de contrato OpenAPI
