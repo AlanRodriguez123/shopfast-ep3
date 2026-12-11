@@ -1,11 +1,10 @@
 services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: shopfast-rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-shopfast}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Defina RABBITMQ_PASS en el archivo .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Configure RABBITMQ_PASS in .env}
     ports:
       - "127.0.0.1:15672:15672"
       # AMQP 5672 permanece en la red interna de Compose; descomentar solo si se ejecutan pruebas locales fuera de Docker en 127.0.0.1
@@ -18,16 +17,15 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
- 
+
   api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: shopfast-api
     restart: unless-stopped
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -51,7 +49,6 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.2.1
-    container_name: shopfast-prometheus
     restart: unless-stopped
     ports:
       - "127.0.0.1:9090:9090"
@@ -64,7 +61,6 @@ services:
 
   grafana:
     image: grafana/grafana:11.5.2
-    container_name: shopfast-grafana
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-shopfast}
@@ -79,17 +75,16 @@ services:
     depends_on:
       prometheus:
         condition: service_started
- 
+
   worker:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: shopfast-worker
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -103,10 +98,9 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
- 
+
 volumes:
   rabbitmq_data:
   sqlite_data:
   prometheus_data:
   grafana_data:
- 

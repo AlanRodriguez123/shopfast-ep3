@@ -30,7 +30,7 @@ from app.db import (
 )
 from app.inference import InferenceEngine, emit_cloudwatch_metric
 from app.inventory import InventoryQuotaExceeded, InventoryTimeoutError, SimulatedCommercialInventoryAdapter
-from app.security import assert_no_pii, verify_api_auth
+from app.security import assert_no_pii, configured_roles, require_role, verify_api_auth
 
 
 logging.basicConfig(
@@ -51,6 +51,7 @@ app_state = AppState()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    configured_roles()
     init_db()
     app_state.engine = InferenceEngine()
     app_state.inventory = SimulatedCommercialInventoryAdapter()
@@ -239,6 +240,10 @@ def readiness() -> Dict[str, Any]:
 
 @app.post("/v1/recommendations", response_model=RecommendationResponse, tags=["Recomendaciones"])
 def recommend(req: RecommendationRequest, _auth: str = Depends(verify_api_auth)):
+    require_role(_auth, "operator", "admin")
+    if (req.modelo_version is not None or req.simular_fallo_inferencia
+            or req.simular_timeout_inventario or req.omitir_productos_inventario is not None):
+        require_role(_auth, "admin")
     assert_no_pii(req.model_dump())
     if app_state.engine is None or app_state.inventory is None:
         raise HTTPException(status_code=503, detail="Servicio inicializándose.")
@@ -379,6 +384,12 @@ def recommend(req: RecommendationRequest, _auth: str = Depends(verify_api_auth))
 
 @app.post("/v1/events", response_model=EventIngestResponse, status_code=status.HTTP_202_ACCEPTED, tags=["Eventos"])
 def ingest_event(req: EventIngestRequest, _auth: str = Depends(verify_api_auth)):
+    require_role(_auth, "operator", "admin")
+    if (req.fuente not in {"web", "app"} or req.simular_caida_antes_ack
+            or req.tipo not in {"clic", "impresion", "compra", "inicio", "busqueda", "carrito"}
+            or req.hecho_s is not None or req.recepcion_s is not None
+            or req.revision is not None or req.unidades is not None):
+        require_role(_auth, "admin")
     raw = req.model_dump()
     assert_no_pii(raw)
     settings = get_settings()
@@ -417,6 +428,11 @@ def ingest_event(req: EventIngestRequest, _auth: str = Depends(verify_api_auth))
 # ---------------------------------------------------------------------------
 # Consultas de estado persistido, trazas y administración controlada
 # ---------------------------------------------------------------------------
+
+
+@app.get("/v1/auth/me", tags=["Seguridad"])
+def auth_me(_auth: str = Depends(verify_api_auth)) -> Dict[str, str]:
+    return {"role": _auth}
 
 
 @app.get("/v1/traces/{request_id}", tags=["Observabilidad"])
@@ -548,6 +564,7 @@ def get_persisted_state(
 
 @app.post("/v1/model/version", tags=["Administración"])
 def switch_model_version(req: ModelVersionRequest, _auth: str = Depends(verify_api_auth)) -> Dict[str, Any]:
+    require_role(_auth, "admin")
     if app_state.engine is None:
         raise HTTPException(status_code=503, detail="Motor no inicializado.")
     try:
@@ -559,6 +576,7 @@ def switch_model_version(req: ModelVersionRequest, _auth: str = Depends(verify_a
 
 @app.post("/v1/simulation/clock", tags=["Simulación Incidente"])
 def update_clock(req: LogicalClockRequest, _auth: str = Depends(verify_api_auth)) -> Dict[str, Any]:
+    require_role(_auth, "admin")
     return set_logical_clock(enabled=req.enabled, current_s=req.current_s)
 
 
@@ -568,12 +586,14 @@ def reset_simulation(
     current_s: float = 0.0,
     _auth: str = Depends(verify_api_auth),
 ) -> Dict[str, Any]:
+    require_role(_auth, "admin")
     reset_simulation_state(enable_logical_clock=enable_logical_clock, current_s=current_s)
     return {"status": "reset_ok", "logical_clock": enable_logical_clock, "current_s": current_s}
 
 
 @app.post("/v1/simulation/seed", tags=["Simulación Incidente"])
 def seed_inventory(_auth: str = Depends(verify_api_auth)) -> Dict[str, Any]:
+    require_role(_auth, "admin")
     if app_state.engine is None:
         raise HTTPException(status_code=503, detail="Motor no inicializado.")
     set_logical_clock(enabled=False, current_s=0.0)

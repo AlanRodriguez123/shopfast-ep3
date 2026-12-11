@@ -183,11 +183,12 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "sum(rate(http_requests_total{job=\"shopfast-api\", status=~\"5..\", handler!=\"/metrics\"}[5m]))",
+          "expr": "(sum(rate(http_requests_total{job=\"shopfast-api\", status=~\"5..\", handler!=\"/metrics\"}[5m])) and on() (up{job=\"shopfast-api\"} == 1)) or on() (vector(0) and on() (up{job=\"shopfast-api\"} == 1))",
           "legendFormat": "errores 5xx/s",
           "refId": "A"
         }
       ],
+      "description": "Un valor 0 indica que la API está accesible y no hay errores 5xx. Sin datos indica que Prometheus no puede consultar la API; un fallo de conexión con Prometheus se muestra como error de datasource.",
       "title": "Errores HTTP 5xx",
       "type": "timeseries"
     }

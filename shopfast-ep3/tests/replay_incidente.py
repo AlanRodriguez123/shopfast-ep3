@@ -1,151 +1,154 @@
-"""Pruebas unitarias de contrato del modelo, reglas de inventario, deduplicación, seguridad y fallback."""
- 
+"""Reproducción automatizada de data/incidente.csv y su variante AVA por tiempo de recepción."""
+
 from __future__ import annotations
- 
+
+import argparse
+import csv
 import os
 from pathlib import Path
- 
-from fastapi.testclient import TestClient
-import pandas as pd
-import pytest
- 
-from app.config import BASE_DIR
-from app.db import apply_event_atomic, get_connection, init_db, reset_simulation_state, seed_demo_inventory, set_logical_clock
-from app.inference import InferenceEngine
-from app.inventory import SimulatedCommercialInventoryAdapter
-from app.main import app
- 
- 
-AUTH_HEADERS = {"Authorization": f"Bearer {os.environ['API_AUTH_TOKEN']}"}
- 
- 
-@pytest.fixture()
-def isolated_db(tmp_path, monkeypatch):
-    db_file = str(tmp_path / "test_shopfast.db")
-    monkeypatch.setenv("SQLITE_PATH", db_file)
-    monkeypatch.setenv("SEED_DEMO_INVENTORY", "false")
-    init_db(db_file)
-    return db_file
- 
- 
-def test_model_parity_with_ejemplo_inferencia():
-    """Verifica que la inferencia local coincide exactamente con resultado_inferencia.csv del paquete."""
-    engine = InferenceEngine()
-    ejemplo = pd.read_csv(BASE_DIR / "models" / "ejemplo_inferencia.csv")
-    esperado = pd.read_csv(BASE_DIR / "models" / "resultado_inferencia.csv")
- 
-    scored = engine.inferencia_mod.puntuar_candidatos(ejemplo, engine.artefacto, modo="candidato")
-    scored = scored.sort_values(by=["score", "producto"], ascending=[False, True]).head(10).reset_index(drop=True)
- 
-    assert scored["producto"].tolist() == esperado["producto"].astype(str).tolist()
-    for got, exp in zip(scored["score"].tolist(), esperado["score"].tolist()):
-        assert got == pytest.approx(exp, abs=1e-9)
- 
- 
-def test_inventory_rules_ttl_revision_and_partial_omission(isolated_db):
-    """T02/T03/T04: stock cero, revisión tardía s41<s42, vencimiento >300s y omisión parcial."""
-    reset_simulation_state(enable_logical_clock=True, current_s=0.0, sqlite_path=isolated_db)
-    cat = {"P17": "audio", "P28": "movil"}
- 
-    # +0s: s40a P17=8 rev 40, s40b P28=6 rev 40
-    apply_event_atomic({"fuente": "stock", "id": "s40a", "tipo": "stock", "producto": "P17", "revision": 40, "unidades": 8, "hecho_s": 0}, cat, sqlite_path=isolated_db)
-    apply_event_atomic({"fuente": "stock", "id": "s40b", "tipo": "stock", "producto": "P28", "revision": 40, "unidades": 6, "hecho_s": 0}, cat, sqlite_path=isolated_db)
- 
-    # +8s: s42 P17=0 rev 42
-    set_logical_clock(True, 8.0, sqlite_path=isolated_db)
-    r8 = apply_event_atomic({"fuente": "stock", "id": "s42", "tipo": "stock", "producto": "P17", "revision": 42, "unidades": 0, "hecho_s": 7}, cat, sqlite_path=isolated_db)
-    assert r8["estado_stock"] == "actualizado"
- 
-    # +10s: s41 P17=4 rev 41 llega tarde -> rechazada
-    set_logical_clock(True, 10.0, sqlite_path=isolated_db)
-    r10 = apply_event_atomic({"fuente": "stock", "id": "s41", "tipo": "stock", "producto": "P17", "revision": 41, "unidades": 4, "hecho_s": 5}, cat, sqlite_path=isolated_db)
-    assert r10["estado_stock"] == "rechazado_revision_tardia"
- 
-    conn = get_connection(isolated_db)
-    row_p17 = conn.execute("SELECT revision, unidades FROM inventory_state WHERE producto = 'P17'").fetchone()
-    conn.close()
-    assert row_p17["revision"] == 42
-    assert row_p17["unidades"] == 0
- 
-    adapter = SimulatedCommercialInventoryAdapter(quota_rps=25, batch_size=500, ttl_seconds=300)
-    df = pd.DataFrame([
-        {"producto": "P17", "score": 0.9, "categoria": "audio", "precio_usd": 29},
-        {"producto": "P28", "score": 0.8, "categoria": "movil", "precio_usd": 216},
-        {"producto": "P16", "score": 0.7, "categoria": "movil", "precio_usd": 292},
-    ])
- 
-    # A +10s: P28 es elegible, P17 stock_cero, P16 desconocido
-    res10 = adapter.filter_candidates(df, sqlite_path=isolated_db)
-    assert [x["producto"] for x in res10["eligible"]] == ["P28"]
-    assert res10["exclusion_counts"]["stock_cero"] == 1
-    assert res10["exclusion_counts"]["desconocido"] == 1
- 
-    # Omisión parcial de P28 en respuesta de inventario (T04): tampoco se recomienda
-    res_omitted = adapter.filter_candidates(df, sqlite_path=isolated_db, omit_products=["P28"])
-    assert res_omitted["eligible"] == []
- 
-    # A +315s: P28 vence (>300 s desde hecho_s=0)
-    set_logical_clock(True, 315.0, sqlite_path=isolated_db)
-    res315 = adapter.filter_candidates(df, sqlite_path=isolated_db)
-    assert res315["eligible"] == []
-    assert res315["exclusion_counts"]["vencido"] >= 1
- 
- 
-def test_deduplication_and_missing_category(isolated_db):
-    """T05: mismo (fuente, id) no duplica efecto lógico y registra entregas totales."""
-    reset_simulation_state(enable_logical_clock=True, current_s=4.0, sqlite_path=isolated_db)
-    cat = {"P17": "audio"}
- 
-    ev1 = apply_event_atomic({"fuente": "web", "id": "e19", "tipo": "clic", "producto": "P17", "usuario": "U7", "hecho_s": 3}, cat, sqlite_path=isolated_db)
-    ev2 = apply_event_atomic({"fuente": "web", "id": "e19", "tipo": "clic", "producto": "P17", "usuario": "U7", "hecho_s": 3}, cat, redelivered=True, sqlite_path=isolated_db)
-    ev3 = apply_event_atomic({"fuente": "web", "id": "e20", "tipo": "impresion", "producto": "P999", "usuario": "U8", "hecho_s": 11}, cat, sqlite_path=isolated_db)
- 
-    assert ev1["es_nuevo"] is True
-    assert ev2["es_duplicado"] is True
-    assert ev3["categoria"] == "no_informada"
-    assert ev3["categoria_origen"] == "ausente"
- 
-    conn = get_connection(isolated_db)
-    row = conn.execute("SELECT entregas_totales FROM events_log WHERE fuente='web' AND event_id='e19'").fetchone()
-    total_rows = conn.execute("SELECT COUNT(*) AS c FROM events_log").fetchone()["c"]
-    total_deliveries = conn.execute("SELECT COUNT(*) AS c FROM deliveries_log").fetchone()["c"]
-    conn.close()
-    assert row["entregas_totales"] == 2
-    assert total_rows == 2
-    assert total_deliveries == 3
- 
- 
-def test_api_security_cold_start_fallback_and_timeout(isolated_db):
-    """T01/T07/T08/T09/T12: auth, anti-PII, cold-start, rollback, fallback y timeout de inventario."""
-    with TestClient(app) as client:
-        seed_demo_inventory([f"P{i}" for i in range(1, 81)], force=True, sqlite_path=isolated_db)
-        set_logical_clock(False, 0.0, sqlite_path=isolated_db)
- 
-        # T08: Sin auth -> 401
-        r_unauth = client.post("/v1/recommendations", json={"contexto": "movil"})
-        assert r_unauth.status_code == 401
- 
-        # T08: PII en usuario -> 422
-        r_pii = client.post("/v1/recommendations", headers=AUTH_HEADERS, json={"usuario": "juan.perez@mail.com", "contexto": "movil"})
-        assert r_pii.status_code == 422
- 
-        # T01 & T07: Cold start (usuario null), límite 10, IDs string
-        r_cold = client.post("/v1/recommendations", headers=AUTH_HEADERS, json={"usuario": None, "contexto": "movil", "superficie": "inicio", "limite": 10})
-        assert r_cold.status_code == 200
-        body = r_cold.json()
-        assert body["modo"] == "personalizado"
-        assert len(body["productos"]) == 10
-        assert all(isinstance(p, str) for p in body["productos"])
- 
-        # T09: Versión incompatible -> fallback seguro a baseline
-        r_incompat = client.post("/v1/recommendations", headers=AUTH_HEADERS, json={"usuario": "U166", "contexto": "movil", "modelo_version": "shopfast-v99-bad"})
-        assert r_incompat.status_code == 200
-        assert r_incompat.json()["modo"] == "alternativo"
-        assert r_incompat.json()["version_modelo"] == "shopfast-baseline-0.9"
- 
-        # T12: Timeout de inventario -> respuesta vacía segura
-        r_timeout = client.post("/v1/recommendations", headers=AUTH_HEADERS, json={"usuario": "U166", "contexto": "movil", "simular_timeout_inventario": True})
-        assert r_timeout.status_code == 200
-        assert r_timeout.json()["modo"] == "vacio"
-        assert r_timeout.json()["productos"] == []
- 
+import time
+
+import httpx
+
+
+BASE_URL = os.getenv("SHOPFAST_API_URL", "http://127.0.0.1:8000")
+TOKEN = os.environ["ADMIN_AUTH_TOKEN"]
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def wait_until_persisted(client: httpx.Client, expected_unique_events: int, expected_total_deliveries: int, timeout_s: float = 15.0):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        r = client.get(f"{BASE_URL}/v1/state?limit=100", headers=HEADERS)
+        r.raise_for_status()
+        data = r.json()
+        m = data["metricas"]
+        if m["eventos_unicos"] >= expected_unique_events and m["entregas_totales"] >= expected_total_deliveries:
+            return data
+        time.sleep(0.25)
+    raise RuntimeError(
+        f"Timeout esperando persistencia (esperado unique>={expected_unique_events}, entregas>={expected_total_deliveries})"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Replay de incidente.csv con reloj lógico en segundos.")
+    parser.add_argument("--ava-n", type=int, default=None, help="Número N de equipo AVA para ejecutar la variante (opcional).")
+    parser.add_argument("--csv-path", type=str, default=str(Path(__file__).resolve().parent.parent / "data" / "incidente.csv"))
+    args = parser.parse_args()
+
+    rows = []
+    with open(args.csv_path, "r", encoding="utf-8") as fh:
+        for raw in csv.DictReader(fh):
+            rows.append(
+                {
+                    "recepcion_s": float(raw["recepcion_s"]),
+                    "hecho_s": float(raw["hecho_s"]),
+                    "fuente": raw["fuente"].strip(),
+                    "id": raw["id"].strip(),
+                    "producto": raw["producto"].strip() or None,
+                    "revision": int(raw["revision"]) if raw["revision"].strip() else None,
+                    "unidades": int(raw["unidades"]) if raw["unidades"].strip() else None,
+                    "usuario": raw["usuario"].strip() or None,
+                    "tipo": raw["tipo"].strip() or raw["fuente"].strip(),
+                }
+            )
+
+    if args.ava_n is not None:
+        extra_e19 = 1 + (args.ava_n % 3)
+        delay_s41 = args.ava_n % 7
+        print(f"[VARIANTE AVA] N={args.ava_n} (provisional si no ha sido asignado por docente)")
+        print(f"  -> Se agregan {extra_e19} copias de web/e19 y se retrasa stock/s41 en +{delay_s41} s.")
+        for idx in range(extra_e19):
+            rows.append(
+                {
+                    "recepcion_s": 5.5 + idx * 0.1,
+                    "hecho_s": 3.0,
+                    "fuente": "web",
+                    "id": "e19",
+                    "producto": "P17",
+                    "revision": None,
+                    "unidades": None,
+                    "usuario": "U7",
+                    "tipo": "clic",
+                }
+            )
+        for r in rows:
+            if r["fuente"] == "stock" and r["id"] == "s41":
+                r["recepcion_s"] += delay_s41
+        rows.sort(key=lambda x: x["recepcion_s"])
+
+    with httpx.Client(timeout=10.0) as client:
+        client.post(f"{BASE_URL}/v1/simulation/reset?enable_logical_clock=true&current_s=0", headers=HEADERS).raise_for_status()
+        seen_logical_ids = set()
+        deliveries_sent = 0
+
+        for idx, row in enumerate(rows, start=1):
+            t_rec = row["recepcion_s"]
+            client.post(
+                f"{BASE_URL}/v1/simulation/clock",
+                headers=HEADERS,
+                json={"enabled": True, "current_s": t_rec},
+            ).raise_for_status()
+
+            if row["fuente"] == "consulta":
+                rec = client.post(
+                    f"{BASE_URL}/v1/recommendations",
+                    headers=HEADERS,
+                    json={
+                        "usuario": row["usuario"],
+                        "contexto": "movil",
+                        "superficie": "inicio",
+                        "limite": 10,
+                        "request_id": f"replay-{row['id']}",
+                    },
+                )
+                rec.raise_for_status()
+                body = rec.json()
+                print(
+                    f"\n[+{t_rec:.1f}s] CONSULTA ({row['id']}) | modo={body['modo']} | "
+                    f"productos={body['productos']} | exclusiones={body['exclusiones']}"
+                )
+                continue
+
+            payload = {
+                "fuente": row["fuente"],
+                "id": row["id"],
+                "tipo": row["tipo"],
+                "hecho_s": row["hecho_s"],
+                "recepcion_s": row["recepcion_s"],
+                "producto": row["producto"],
+                "usuario": row["usuario"],
+                "revision": row["revision"],
+                "unidades": row["unidades"],
+                "correlation_id": f"incidente-{row['id']}",
+            }
+            resp = client.post(f"{BASE_URL}/v1/events", headers=HEADERS, json=payload)
+            resp.raise_for_status()
+            seen_logical_ids.add((row["fuente"], row["id"]))
+            deliveries_sent += 1
+
+            state = wait_until_persisted(client, len(seen_logical_ids), deliveries_sent)
+            inv_map = {i["producto"]: i for i in state["inventario"]}
+            p17 = inv_map.get("P17")
+            p28 = inv_map.get("P28")
+            print(
+                f"[+{t_rec:.1f}s] {row['fuente']}/{row['id']} (hecho={row['hecho_s']}s) | "
+                f"unicos={state['metricas']['eventos_unicos']} entregas={state['metricas']['entregas_totales']} | "
+                f"P17={p17['unidades'] if p17 else None}(rev {p17['revision'] if p17 else None}) | "
+                f"P28={p28['unidades'] if p28 else None}(rev {p28['revision'] if p28 else None}) | "
+                f"rechazos={len(state['rechazos_inventario'])}"
+            )
+
+        # Verificación intermedia en +10s/+12s y estado final
+        final_state = client.get(f"{BASE_URL}/v1/state?limit=50", headers=HEADERS).json()
+        print("\n--- RESUMEN FINAL ---")
+        print(f"Eventos únicos persistidos: {final_state['metricas']['eventos_unicos']}")
+        print(f"Entregas totales procesadas: {final_state['metricas']['entregas_totales']}")
+        print(f"Rechazos de inventario: {final_state['rechazos_inventario']}")
+        e20 = next((e for e in final_state["eventos"] if e["event_id"] == "e20"), None)
+        print(f"Evento e20 categoría: {e20['categoria'] if e20 else None} (origen={e20['categoria_origen'] if e20 else None})")
+
+
+if __name__ == "__main__":
+    main()

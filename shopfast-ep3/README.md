@@ -36,7 +36,7 @@ shopfast-ep3/
 
 ## 2. Arranque reproducible con Docker Compose
 
-1. Crear `.env` a partir de la plantilla y reemplazar los valores de ejemplo por secretos propios:
+1. Crear `.env` a partir de la plantilla (obligatorio). Reemplazar los valores de ejemplo por secretos propios; generar tres tokens distintos de al menos 32 caracteres y no versionar `.env`:
    ```powershell
    Copy-Item .env.example .env
    ```
@@ -118,3 +118,11 @@ locust -f tests/locustfile.py --host http://127.0.0.1:8000
 - `POST /v1/recommendations`: requiere `Authorization: Bearer <API_AUTH_TOKEN>`. Recibe `usuario` (seudonimizado o `null`), `contexto`, `superficie`, `limite` (1–10). Devuelve `request_id`, `version_modelo`, `modo` (`personalizado` | `alternativo` | `vacio`), `productos` (IDs string ordenados por score desc / producto asc) y conteo/detalle de `exclusiones`.
 - `POST /v1/events`: requiere `Authorization: Bearer <API_AUTH_TOKEN>`. Valida `fuente`, `id`, `tipo`, `producto`, `usuario`/`sesion`, `schema_version` y `correlation_id`. Confirma HTTP `202` únicamente tras confirmación síncrona del broker RabbitMQ.
 - `GET /v1/traces/{request_id}` y `GET /v1/state`: consulta de trazas correlacionadas, estado de inventario, eventos deduplicados (`UNIQUE(fuente, event_id)`), entregas y rechazos de revisión.
+
+### Autorización del ET
+
+- `ADMIN_AUTH_TOKEN`: administración, simulación y todas las operaciones. Las pruebas de integración y replay utilizan este rol en un entorno de pruebas.
+- `API_AUTH_TOKEN`: recomendaciones, eventos comerciales y consultas de estado. Locust usa este rol.
+- `DASHBOARD_READ_TOKEN`: consultas de estado y trazas, sin escrituras.
+- `GET /v1/auth/me`: devuelve el rol autenticado. Sin token: 401; token inválido o permisos insuficientes: 403. Los endpoints `/health`, `/ready`, `/docs` y la interfaz HTML siguen siendo públicos.
+- Usar HTTPS para accesos remotos. No compartir el token administrativo con consumidores. Los tokens representan roles compartidos, no identidades individuales.
