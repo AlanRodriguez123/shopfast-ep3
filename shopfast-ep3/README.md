@@ -27,6 +27,7 @@ shopfast-ep3/
 │   └── locustfile.py          # Pruebas de carga para Integrante 03
 ├── Dockerfile             # Python 3.13-slim + dependencias exactas de requirements_modelo.txt
 ├── compose.yaml           # Servicios locales: rabbitmq, api y worker (puertos en 127.0.0.1)
+├── monitoring/            # Prometheus y dashboard provisionado de Grafana
 ├── requirements.txt
 └── .env.example           # Plantilla de configuración (el .env real queda excluido de Git)
 ```
@@ -35,11 +36,11 @@ shopfast-ep3/
 
 ## 2. Arranque reproducible con Docker Compose
 
-1. Crear `.env` a partir de la plantilla (opcional; los valores dev por defecto ya funcionan en Compose):
+1. Crear `.env` a partir de la plantilla y reemplazar los valores de ejemplo por secretos propios:
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Levantar los tres servicios locales:
+2. Levantar los servicios:
    ```powershell
    docker compose up --build -d
    docker compose ps
@@ -49,6 +50,9 @@ shopfast-ep3/
    - **Dashboard**: http://localhost:8000 (y TLS local en https://localhost:8443 con certificado de desarrollo autofirmado)
    - **Swagger / OpenAPI**: http://localhost:8000/docs
    - **Panel RabbitMQ**: http://localhost:15672 (credenciales definidas en `.env` / `RABBITMQ_USER` y `RABBITMQ_PASS`)
+   - **Grafana**: http://localhost:3000 (usuario `GRAFANA_USER`; dashboard `ShopFast - Operacion` provisionado automáticamente)
+   - **Prometheus**: http://localhost:9090
+   - **Métricas FastAPI**: http://localhost:8000/metrics
 4. Para detener sin perder persistencia SQLite ni RabbitMQ:
    ```powershell
    docker compose down
@@ -56,7 +60,20 @@ shopfast-ep3/
 
 ---
 
-## 3. Estado de AWS / SageMaker y limitaciones declaradas
+## 3. CI/CD y despliegue EC2
+
+GitHub Actions valida cada push y cada pull request hacia `main`: construye el stack, levanta los servicios y ejecuta las pruebas unitarias y de integración. Un push exitoso a `main` además copia la aplicación por SSH y ejecuta `docker compose up --build -d` en EC2.
+
+Configurar estos secretos en **Settings → Secrets and variables → Actions**:
+
+- `EC2_HOST`: IP pública o nombre DNS de la instancia.
+- `EC2_USER`: usuario SSH con acceso a Docker y permiso de escritura en `/opt/shopfast`.
+- `EC2_SSH_KEY`: clave privada SSH de despliegue.
+- `EC2_KNOWN_HOSTS`: clave de host verificada de EC2 (entrada de `known_hosts`; comprobar su huella antes de guardarla).
+
+Preparar una vez la instancia con Docker Engine y el complemento Docker Compose, crear `/opt/shopfast` con permisos para el usuario de despliegue y dejar un `.env` válido en ese directorio. Se puede partir de `.env.example`; no se copia ni sobrescribe durante los despliegues. La instancia debe permitir la conexión SSH desde el runner de GitHub Actions. No se debe abrir Prometheus ni Grafana al público: sus puertos están enlazados a loopback. Para acceder remotamente, usar un túnel SSH (por ejemplo, `ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 usuario@host`).
+
+## 4. Estado de AWS / SageMaker y limitaciones declaradas
 
 - **Estado actual**: Despliegue en **contingencia local Docker** por ausencia de credenciales/cuenta AWS autorizada en este entorno.
 - **Adaptador preparado**: `app/inference.py` incluye soporte configurable mediante `INFERENCE_BACKEND=sagemaker`, `SAGEMAKER_ENDPOINT_NAME`, `AWS_REGION` y emisión opcional de métricas a CloudWatch (`CLOUDWATCH_ENABLED=true`).
@@ -65,7 +82,7 @@ shopfast-ep3/
 
 ---
 
-## 4. Pruebas y reproducción del incidente
+## 5. Pruebas y reproducción del incidente
 
 ### Pruebas unitarias (dentro del contenedor `api`)
 ```powershell
@@ -95,7 +112,7 @@ locust -f tests/locustfile.py --host http://127.0.0.1:8000
 
 ---
 
-## 5. Resumen de contratos API
+## 6. Resumen de contratos API
 
 - `GET /health` y `GET /ready`: estado de API, modelo (`shopfast-lr-1.0` / rollback `shopfast-baseline-0.9`), SQLite WAL y RabbitMQ.
 - `POST /v1/recommendations`: requiere `Authorization: Bearer <API_AUTH_TOKEN>`. Recibe `usuario` (seudonimizado o `null`), `contexto`, `superficie`, `limite` (1–10). Devuelve `request_id`, `version_modelo`, `modo` (`personalizado` | `alternativo` | `vacio`), `productos` (IDs string ordenados por score desc / producto asc) y conteo/detalle de `exclusiones`.
