@@ -1,5 +1,6 @@
 services:
   rabbitmq:
+    hostname: shopfast-rabbitmq
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
     environment:
