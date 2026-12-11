@@ -31,6 +31,8 @@ jobs:
           API_AUTH_TOKEN=ci-test-api-token-0123456789abcdef01234567
           DASHBOARD_READ_TOKEN=ci-test-dashboard-token-0123456789abcdef
           ADMIN_AUTH_TOKEN=ci-test-admin-token-0123456789abcdef012345
+          INFERENCE_BACKEND=local
+          CLOUDWATCH_ENABLED=false
           RABBITMQ_USER=shopfast
           RABBITMQ_PASS=ci-test-rabbitmq-password
           GRAFANA_USER=shopfast
@@ -46,42 +48,3 @@ jobs:
       - name: Stop services
         if: always()
         run: docker compose down --volumes --remove-orphans
-
-  deploy:
-    name: Deploy to EC2
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Configure SSH
-        env:
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$EC2_SSH_KEY" > "$HOME/.ssh/shopfast_ec2"
-          chmod 600 "$HOME/.ssh/shopfast_ec2"
-          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-
-      - name: Package application
-        run: |
-          tar \
-            --exclude='.env' \
-            --exclude='.venv' \
-            --exclude='data_runtime' \
-            --exclude='__pycache__' \
-            -czf /tmp/shopfast-release.tar.gz \
-            -C shopfast-ep3 .
-
-      - name: Copy and deploy on EC2
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USER: ${{ secrets.EC2_USER }}
-        run: |
-          ssh -i "$HOME/.ssh/shopfast_ec2" "$EC2_USER@$EC2_HOST" 'mkdir -p /opt/shopfast'
-          scp -i "$HOME/.ssh/shopfast_ec2" /tmp/shopfast-release.tar.gz "$EC2_USER@$EC2_HOST:/tmp/shopfast-release.tar.gz"
-          ssh -i "$HOME/.ssh/shopfast_ec2" "$EC2_USER@$EC2_HOST" \
-            'tar -xzf /tmp/shopfast-release.tar.gz -C /opt/shopfast && rm /tmp/shopfast-release.tar.gz && cd /opt/shopfast && docker compose up -d --build --remove-orphans'

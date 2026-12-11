@@ -62,20 +62,22 @@ shopfast-ep3/
 
 ## 3. CI/CD y despliegue EC2
 
-GitHub Actions valida cada push y cada pull request hacia `main`: construye el stack, levanta los servicios y ejecuta las pruebas unitarias y de integración. Un push exitoso a `main` además copia la aplicación por SSH y ejecuta `docker compose up --build -d` en EC2.
+GitHub Actions construye el stack Docker y ejecuta pruebas unitarias
+y de integracion en un entorno aislado.
 
-Configurar estos secretos en **Settings → Secrets and variables → Actions**:
+El mecanismo de despliegue previsto es pull-based: EC2 consulta GitHub
+y comprueba que el commit exacto de main tenga un workflow exitoso
+antes de actualizar la aplicacion.
 
-- `EC2_HOST`: IP pública o nombre DNS de la instancia.
-- `EC2_USER`: usuario SSH con acceso a Docker y permiso de escritura en `/opt/shopfast`.
-- `EC2_SSH_KEY`: clave privada SSH de despliegue.
-- `EC2_KNOWN_HOSTS`: clave de host verificada de EC2 (entrada de `known_hosts`; comprobar su huella antes de guardarla).
+No requiere claves SSH ni credenciales AWS almacenadas en GitHub.
+El archivo .env de produccion y los volumenes persistentes se conservan.
 
-Preparar una vez la instancia con Docker Engine y el complemento Docker Compose, crear `/opt/shopfast` con permisos para el usuario de despliegue y dejar un `.env` válido en ese directorio. Se puede partir de `.env.example`; no se copia ni sobrescribe durante los despliegues. La instancia debe permitir la conexión SSH desde el runner de GitHub Actions. No se debe abrir Prometheus ni Grafana al público: sus puertos están enlazados a loopback. Para acceder remotamente, usar un túnel SSH (por ejemplo, `ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 usuario@host`).
+Prometheus y Grafana permanecen restringidos a localhost.
+El endpoint /metrics no debe exponerse publicamente mediante Nginx.
 
 ## 4. Estado de AWS / SageMaker y limitaciones declaradas
 
-- **Estado actual**: Despliegue en **contingencia local Docker** por ausencia de credenciales/cuenta AWS autorizada en este entorno.
+- **Estado actual**: Despliegue operativo en AWS EC2 con HTTPS, RBAC y Amazon SageMaker como backend de inferencia. La contingencia local permanece disponible.
 - **Adaptador preparado**: `app/inference.py` incluye soporte configurable mediante `INFERENCE_BACKEND=sagemaker`, `SAGEMAKER_ENDPOINT_NAME`, `AWS_REGION` y emisión opcional de métricas a CloudWatch (`CLOUDWATCH_ENABLED=true`).
 - **Transparencia**: Mientras no exista cuenta/rol IAM autorizado, `GET /health` informa explícitamente `"Contingencia local activa (sin cuenta/permisos AWS SageMaker configurados)"` y no se reporta ni simula infraestructura cloud inexistente.
 - **Adaptador de inventario**: Claramente identificado como `simulated_readonly` (`adaptador_inventario: "simulado_solo_lectura"`), respetando lotes de hasta `500` productos, cuota configurable (`25` req/s por defecto), comparación de revisión por producto y vigencia máxima de `300 s` desde la observación original.
